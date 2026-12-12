@@ -5,32 +5,60 @@ import astropy.units as u
 from sim_load import sim_load
 
 
-def sed_cont_sim(ad):
+def sed_cont_sim(ds):
     # TODO: Make all the functions dynamic
     dir_fil = '/Users/lamoreau/python/ASpec/Starburst99/'
-    
+    ad = ds.all_data()
     
     redsh0 = ds.current_redshift
+    print(ds.current_redshift)
+    # ds.current_redshift, 10.35, 11.15758, 10.58244
 
-    unit_t = ds.parameters["unit_t"]  # seconds
-    time_now_Myr = ds.current_time.to("Myr").value * u.Myr  # 360.4 Myr
+    star_age = ad["star", "stellar_ages"].to("Myr").value
+    star_mass = ad["star", "particle_mass"].to("Msun").value
 
-    # Birth epoch is dimensionless in yt, multiply by unit_t to get seconds
-    star_birth_offset = ad["star", "particle_birth_epoch"].v * unit_t * u.s
+    t0 = star_age
+    mass = star_mass
 
-    # Formation time (cosmic time when star was born)
-    formation_time_Myr = time_now_Myr + star_birth_offset.to(u.Myr)
+    t_now = ds.current_time.to("Myr").value
+    print("Time now is", t_now)
+    t_form = t_now - star_age
 
-    #Retreiving code unit masses for particles (should all be ten)
-    star_mass_code = ad["star", "particle_mass"]
+    plt.figure(figsize=(5, 3.5), dpi=150)
+    plt.hist(star_age, bins=50, color='steelblue', edgecolor='k', alpha=0.8)
+    plt.xlabel("Stellar age (Myr)")
+    plt.ylabel("N particles")
+    plt.title("Simulated star particle age distribution")
+    plt.tight_layout()
+    plt.savefig("star_age_hist_sim.png")
 
-    # Stellar ages and masses
-    star_age_Myr = time_now_Myr - formation_time_Myr #t0 from Dr. Ricottis code
-    star_mass = (star_mass_code * ds.mass_unit.to("Msun")).v * u.Msun #mass in dr ricottis code
-    print(f"Star mass in ad: {star_mass_code}, units are {star_mass_code.units}")
-    print(f"Star mass after conversion: {star_mass}, mass using ds.mass_unit.to('Msun') {ds.mass_unit.to('Msun')}")
-    t0 = star_age_Myr.value
-    mass = star_mass.value
+    print("time0 is ", star_age)
+    print("mass is ", star_mass)
+    sort_idx=star_age.argsort()
+    # t0_sorted = star_age[sort_idx]
+    mass_sorted = star_mass[sort_idx]
+    # 2. Compute the running total of mass
+    mass_cumsum = np.cumsum(mass_sorted)
+
+    print("Cumulative mass:", mass_cumsum)
+    
+    # 3. Create your grid and map the cumulative mass onto it efficiently
+    time_array = np.linspace(t_form.min(), t_form.max(), 10000)
+    indices = np.searchsorted(t_form, time_array, side='right') - 1
+    
+    # Handle any edge case where index is -1 (before the first star was born)
+    cum_mass = np.where(indices >= 0, mass_cumsum[indices], 0.0)
+
+    # --- Plotting ---
+    plt.figure(figsize=(5, 3.5), dpi=150)
+    plt.plot(time_array, cum_mass, color='firebrick', label="Cumulative mass")
+    plt.xlabel("Time (360.44 - Star Age, Myr)")
+    plt.ylabel("Cumulative Mass ($M_{\odot}$)")
+    plt.title("Cumulative Stellar Mass Growth")
+    plt.grid(True, linestyle='--', alpha=0.6)
+    plt.tight_layout()
+
+    # --- end diagnostics ---
 
     # lookup table params
     n1=1
@@ -84,15 +112,33 @@ def sed_cont_sim(ad):
                 weight=mass[ii]/1.e6
                 y_tot0=y_tot0+weight*y1_obs0[a1:b1]    
                 #print(wav_obs[a1],wav_obs[b1])
-    return wav_obs0, a1, b1, y_tot0, redsh0
+    
+    in_range = (t0 >= 0) & (t0/2.0 < imax)
+    print(f"Mass retained: {mass[in_range].sum():.3e} / {mass.sum():.3e} Msun")
+    print(f"Entries dropped: {np.sum(~in_range)} / {len(mass)}")
 
-def line_emis_sim(ad):
+    def age_diagnostics(t0, mass, label):
+        t0 = np.asarray(t0); mass = np.asarray(mass)
+        print(f"[{label}] entries with age < 0: {(t0 < 0).sum()} of {len(t0)}")
+        print(f"[{label}] age min/median/max: {t0.min():.2f} / {np.median(t0):.2f} / {t0.max():.2f} Myr")
+        print(f"[{label}] mass frac with age < 2 Myr: {mass[(t0 >= 0) & (t0 < 2)].sum() / mass.sum():.3f}")
+        print(f"[{label}] mass frac with age > 98 Myr (dropped): {mass[t0 > 98].sum() / mass.sum():.3f}")
+
+    age_diagnostics(t0, mass, "sim")
+
+    return wav_obs0, a1, b1, y_tot0, redsh0, t0, mass
+
+# def line_emis_sim(ad):
     
 if __name__ == "__main__":
     from Fitser_v2 import JWST_disperser as disp
+    from sed_cont_comp import sed_cont
+    wav_obs0, wav_obs1, a1, b1, y_tot0, y_tot1, run, time0, time1, redsh0, redsh1, ti, sfri, Hredshift, Htime, zs, masses, t0_file, mass_file = sed_cont()
+
+    # my stuff
     ds, wavelengths = sim_load()
     ad = ds.all_data()
-    wav_obs0, a1, b1, y_tot0, redsh0 = sed_cont_sim(ad=ad)
+    wav_obs0, a1, b1, y_tot0, redsh0, t0_sim, mass_sim = sed_cont_sim(ds=ds)
     disp_name = "prism"
     prism = disp("prism")
     pcent, bflux = prism.binner(y_tot0, wav_obs0[a1:b1])
@@ -100,9 +146,10 @@ if __name__ == "__main__":
     plt.subplots_adjust(hspace=0.85,top=0.95,right=0.95,bottom=0.13)
     axs.plot(wav_obs0[a1:b1], y_tot0, label=f'(z={redsh0:2.2f})', lw = 1)
     axs.step(pcent, bflux, where = "mid", label = f"Binned Flux in {disp_name} disperser", color = "red", lw = 1)
+    axs.plot(wav_obs1[a1:b1], y_tot1, label=f'{run:s} t={time1:3.0f} Myr (z={redsh1:2.2f}) (ricotti file)') #small addition of ricotti to my plot
     axs.set_yscale('log')
-    axs.set_xlim(0.5, 8)
-    axs.set_ylim(1e-10,1e-4)
+    axs.set_xlim(0.2, 8)
+    axs.set_ylim(1e-10,1e-3)
     axs.set_xlabel(r"$\lambda_{obs}/\mu$m")
     axs.set_ylabel(r"F$_\nu(\mu Jy)$")
     axs.legend(fontsize="6", loc ="lower right")
@@ -110,4 +157,17 @@ if __name__ == "__main__":
     plt.yscale('linear')
     plt.yscale('log')
 
+
+
+    edges = np.arange(0, 102, 2.0)
+    m_sim,  _ = np.histogram(t0_sim,  bins=edges, weights=mass_sim)
+    m_file, _ = np.histogram(t0_file, bins=edges, weights=mass_file)
+    plt.figure()
+    plt.step(edges[:-1], m_sim,  where='post', label='sim')
+    plt.step(edges[:-1], m_file, where='post', label='logSFC')
+    plt.yscale('log')
+    plt.xlabel('age (Myr)')
+    plt.ylabel('mass per bin (Msun)')
+    plt.legend()
+    print("total in 0-100 Myr:", m_sim.sum(), m_file.sum())
     plt.show()

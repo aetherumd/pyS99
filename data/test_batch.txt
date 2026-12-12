@@ -1,0 +1,5 @@
+/home/lmoreau/scratch.user/ricotti/CosmicGems/CC_1xtest2/logSFC /Users/lamoreau/pyS99/pyS99/data/CosmicGems/CC_1xtest2/logSFC
+/home/lmoreau/scratch.user/ricotti/CosmicGems/CC_1xtest2/logSFC_1Dprof /Users/lamoreau/pyS99/pyS99/data/CosmicGems/CC_1xtest2/logSFC_1Dprof
+/home/lmoreau/scratch.user/ricotti/CosmicGems/CC_2xtest1/logSFC_1Dprof /Users/lamoreau/pyS99/pyS99/data/CosmicGems/CC_2xtest1/logSFC_1Dprof
+/home/lmoreau/scratch.user/ricotti/CosmicGems/CC_2xtest1/logSFC /Users/lamoreau/pyS99/pyS99/data/CosmicGems/CC_2xtest1/logSFC
+/home/lmoreau/scratch.user/ricotti/CosmicGems/CC_1xtest1/logSFC_1Dprof /Users/lamoreau/pyS99/pyS99/data/CosmicGems/CC_1xtest1/logSFC_1Dprof

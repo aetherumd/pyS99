@@ -134,10 +134,36 @@ def sim_load(filename = "/Users/lamoreau/python/ASpec/SimulationFiles/output_002
         if 'hydro_xHeIII' in dir(ds.fields.ramses): # and \
             #'xHeIII' not in dir(ds.fields.ramses):
             return data['ramses', 'hydro_xHeIII']
+
         
+    def _age(field, data):
+
+        time = data.ds.current_time.in_units("Myr").value
+
+        cgs_yr = 3.1556926e7
+        cgs_pc = 3.08567758e18
+
+        h_0 = data.ds.hubble_constant * 100
+        h_0_invsec = h_0 * 1e5 / (1e6 * cgs_pc)
+        h_0inv_yr = 1 / h_0_invsec / cgs_yr
+
+        star_age_myr = (
+            np.array(data["star", "particle_birth_epoch"])
+            * h_0inv_yr / 1e6
+            + 13.787 * 1e3
+        )
+
+        return data.ds.arr(time - star_age_myr, "Myr")
+    
     # derived field loading
     ds = yt.load(filename, extra_particle_fields=epf)
 
+    ds.add_field(("star", "stellar_ages"),
+        function=_age,
+        units="Myr",
+        sampling_type="particle",
+        force_override=True
+    )
     ds.add_field(("gas","number_density"),
         function=_my_H_nuclei_density,
         sampling_type="cell",
@@ -245,19 +271,19 @@ if __name__ == "__main__":
     # --------------------------------------------
     # INPUT: list of emission lines (exact names)
     # --------------------------------------------
-    # lines = np.array([
-    #     'H1 6562.80A', 'O1 1304.86A', 'O1 6300.30A', 'O2 3728.80A',
-    #     'O2 3726.10A', 'O3 1660.81A', 'O3 1666.15A', 'O3 4363.21A',
-    #     'O3 4958.91A', 'O3 5006.84A', 'He2 1640.41A', 'C2 1335.66A',
-    #     'C3 1906.68A', 'C3 1908.73A', 'C4 1549.00A', 'Mg2 2795.53A',
-    #     'Mg2 2802.71A', 'Ne3 3868.76A', 'Ne3 3967.47A', 'N5 1238.82A',
-    #     'N5 1242.80A', 'N4 1486.50A', 'N3 1749.67A', 'S2 6716.44A',
-    #     'S2 6730.82A'
-    # ])
+    lines = np.array([
+        'H2 6562.80A', 'O1 1304.86A', 'O1 6300.30A', 'O2 3728.80A',
+        'O2 3726.10A', 'O3 1660.81A', 'O3 1666.15A', 'O3 4363.21A',
+        'O3 4958.91A', 'O3 5006.84A', 'He2 1640.41A', 'C2 1335.66A',
+        'C3 1906.68A', 'C3 1908.73A', 'C4 1549.00A', 'Mg2 2795.53A',
+        'Mg2 2802.71A', 'Ne3 3868.76A', 'Ne3 3967.47A', 'N5 1238.82A',
+        'N5 1242.80A', 'N4 1486.50A', 'N3 1749.67A', 'S2 6716.44A',
+        'S2 6730.82A'
+    ])
     # --------------------------------------------
     # Convert "O1 1304.86A" → "O1_1304.86A"
     # --------------------------------------------
-    # lines = np.array([l.replace(" ", "_") for l in lines])
+    lines = np.array([l.replace(" ", "_") for l in lines])
 
     # -------------------------------------------------------------------------
     # PREP: load all gas data and cell volume once (faster than inside loop)
@@ -281,7 +307,40 @@ if __name__ == "__main__":
 
     cube_region = ds.region(center, low_edge, high_edge)
 
-    ad_box = cube_region
+    ad_box = cube_region  # the star-particle-centered 20 kpc box you already build
+    merlin_path = os.path.dirname(merlin_spectra.__file__)
+    line_list = os.path.join(merlin_path, "linelists/linelist.dat")
+    emission_interpolator = EmissionLineInterpolator(lines, line_list)
+    flux_field = ad_box["gas", "flux_H2_6562.80A"]
+    n_H = ad_box["gas", "my_H_nuclei_density"]
+
+    # look at the densest handful of cells in the box, where emission should be strongest
+    top = np.argsort(n_H.value)[-10:]
+    print("n_H at densest cells:", n_H.value[top])
+    print("raw flux value (ignore label) at same cells:", flux_field.value[top])
+
+    # compare against the Cloudy table's own native range — is the interpolated
+    # value even landing inside the table's value distribution?
+    print("table min/max (dens-normalized):",
+        emission_interpolator.dens_normalized_cub.min(),
+        emission_interpolator.dens_normalized_cub.max())
+    U_val = ad_box['gas','ion_param'].value
+    T_val = ad_box['gas','my_temperature'].value
+    T_val = np.where(T_val < 0.0, 1e-4, T_val)
+
+    print("minU, maxU from table:", emission_interpolator.minU, emission_interpolator.maxU)
+    print("minT, maxT from table:", emission_interpolator.minT, emission_interpolator.maxT)
+
+    logU = np.log10(U_val)
+    logT = np.log10(T_val)
+
+    frac_U_clamped_low = np.mean(logU < emission_interpolator.minU)
+    frac_T_zeroed = np.mean(logT <= emission_interpolator.minT)
+    print(f"fraction of cells with U below table's minU: {frac_U_clamped_low:.3f}")
+    print(f"fraction of cells force-zeroed by T <= minT: {frac_T_zeroed:.3f}")
+    T = ad_box["gas","my_temperature"]
+    print(T.units, T.value.min(), T.value.max())
+    
 
 
     cell_volume_box = ad_box["cell_volume"]   # in cm^3
@@ -294,10 +353,12 @@ if __name__ == "__main__":
 
     cell_vol  = cell_volume_box.to("cm**3").d[None, :]     # broadcast to shape (1, Ncells)
 
+    #TODO: select region by only picking cells with cooridnates inside the region that Ashiq selects
     # trim this out and use simple array after initial computation
     # lum_fields  = [("gas", f"luminosity_{line}") for line in lines]
     # lum_data  = np.vstack([ad_box[f] for f in lum_fields])  # shape: (Nlines, Ncells) #.to("erg/s").d
     # total_luminosities_box  = lum_data.sum(axis=1).to_value()
+    # print("Total luminosity box is", total_luminosities_box)
     total_luminosities_box = np.array([3.90955858e+41, 3.31949205e+36, 2.26410702e+34, 2.72101305e+36,
     1.20475976e+37, 2.26032755e+37, 8.64213222e+35, 2.53087718e+36,
     9.26514983e+35, 8.30460881e+36, 1.03474205e+42, 4.13492301e+33,
@@ -311,6 +372,10 @@ if __name__ == "__main__":
     DL = cosmo.luminosity_distance(zsource).to("cm") #get luminosity distance
     Fline = total_luminosities_box/4/np.pi/(DL)**2/(1+zsource)
     print("Status: distance correction complete")
+    print("zsource =", zsource)
+    print("DL =", DL, DL.unit)
+    print("live total_luminosities_box =", total_luminosities_box)
+    print("Fline =", Fline)
     # ============================================================
     # Build Gaussian spectrum in F_lambda (REST FRAME)
     # ============================================================
@@ -365,11 +430,14 @@ if __name__ == "__main__":
 
     lambda_obs_cm = lambda_obs * 1e-8
 
-    Fnu_obs = (lambda_obs_cm**2 / c_cgs) * Flambda_obs  # erg/s/cm^2/Hz
+    Fnu_obs = (lambda_obs_cm**2 / c_cgs) * Flambda_obs * 1e8 # erg/s/cm^2/Hz
 
     # convert to μJy
     Fnu_obs_uJy = Fnu_obs * 1e23 * 1e6
-
+    for name, wl_rest in zip(lines, wavelengths):
+        wl_obs = wl_rest * (1 + zsource)
+        idx = np.argmin(np.abs(lambda_obs - wl_obs))
+        print(f"{name:15s} peak Fnu_obs_uJy = {Fnu_obs_uJy[idx]:.4e}  at {wl_obs/1e4:.3f} um")
 
     # ============================================================
     # STEP 4: Compare with stellar SED, this uses original script by Dr. Ricotti

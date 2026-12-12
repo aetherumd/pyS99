@@ -3,6 +3,7 @@ import numpy as np
 from numpy import ndarray
 from astropy import units as u
 from astropy import constants as const
+import re
 
 def line_generator(wav0, filename=None, ds=None, wavelengths=None): #maybe make ad ds????
     if filename is None and ds is None:
@@ -102,11 +103,14 @@ def line_generator(wav0, filename=None, ds=None, wavelengths=None): #maybe make 
         S_total = np.sum(S_each, axis=0)
 
         return S_total.to(u.uJy)
+    
     lum0 = gaussian_spectrum_from_integrated_flux_erg(wav0, wavelengths, 100, total_luminosities_box)
     z = ds.current_redshift()
     flux = lum0/(4*np.pi*d_L**2) * (1+z)
     wav0 = wav0 * (1+z)
     return wav0, flux
+
 if __name__ == "__main__":
     ds, wavelengths = sim_load()
     line_generator(wav0, ds=ds, wavelengths=wavelengths)
+    

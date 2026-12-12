@@ -38,26 +38,35 @@ def sed_cont(dir_fil = '/Users/lamoreau/python/ASpec/Starburst99/'):
             t0=566.0
             return 10.0*(t/t0)**-(2./3)-1.0
 
-    time0=590.0 #choose initial time, this is when the simulation starts???
+    time0=351.00 #choose initial time, this is when the simulation starts???
     #time0=595.0
     redsh0=Hredshift(time0) #calc initial redshift
-    time1=530.0 #choose final time
+    # 467.98 CC, 422.23 high, 454.06 low
+    time1=454.06 #choose final time
     redsh1=Hredshift(time1) #calc final redshift
     s99dir = "/Users/lamoreau/python/ASpec/Starburst99/"
     #redshift, star forming complex radius (pc), mass star formation complex (Msun), number density of hydrogen (units of cm^-3), metallicity (Zsun)
-    z1,ra,mass1,n_H,met=np.loadtxt(s99dir + 'logSFC-CCFid.txt',unpack=True, usecols=(2,4,5,8,9)) #this is what my sample is replacing
-    z2,ra,mass2,n_H,met=np.loadtxt(s99dir + 'logSFC-low1.txt',unpack=True, usecols=(2,4,5,8,9))
-    z3,ra,mass3,n_H,met=np.loadtxt(s99dir + 'logSFC-high1.txt',unpack=True, usecols=(2,4,5,8,9)) 
+    z1,ra,mass1,n_H,met=np.loadtxt('/Users/lamoreau/pyS99/pyS99/data/logSFC-CC_1x_Fred',unpack=True, usecols=(2,4,5,8,9)) #this is what my sample is replacing
+    z2,ra,mass2,n_H,met=np.loadtxt(s99dir + 'logSFC-high1.txt',unpack=True, usecols=(2,4,5,8,9))
+    z3,ra,mass3,n_H,met=np.loadtxt(s99dir + 'logSFC-low1.txt',unpack=True, usecols=(2,4,5,8,9)) 
     Ht1=Htime(z1) #passes in a redshift array, get a time array out
     Ht2=Htime(z2)
     Ht3=Htime(z3) #this is information that we can get from the snapshot, but should be consistent
 
     run='CC-Fid'
-    #run='SFE 0.70'
-    #run='SFE 0.35'
     z=z1
     Ht=Ht1
     mass=mass1
+
+    # run='SFE 0.70'
+    # z=z2
+    # Ht=Ht2
+    # mass=mass2
+
+    # run='SFE 0.35'
+    # z=z3
+    # Ht=Ht3
+    # mass=mass3
 
     t0=time0-Ht #get an array of star ages
     tmax0=np.max(t0)
@@ -181,7 +190,7 @@ def sed_cont(dir_fil = '/Users/lamoreau/python/ASpec/Starburst99/'):
 
 if __name__ == "__main__":
     wav_obs0, wav_obs1, a1, b1, y_tot0, y_tot1, run, time0, time1, redsh0, redsh1, ti, sfri, Hredshift, Htime, zs, masses = sed_cont()
-    fig,axs = plt.subplots(2, 1, figsize=(6, 3.5), dpi=200)
+    fig,axs = plt.subplots(2, 1, figsize=(6, 4), dpi=200)
     plt.subplots_adjust(hspace=0.85,top=0.95,right=0.95,bottom=0.13)
     axs[0].plot(wav_obs0[a1:b1], y_tot0, label=f'{run:s} t={time0:3.0f} Myr (z={redsh0:2.2f})')
     axs[0].plot(wav_obs1[a1:b1], y_tot1, label=f'{run:s} t={time1:3.0f} Myr (z={redsh1:2.2f})')
@@ -223,7 +232,46 @@ if __name__ == "__main__":
     ax1.plot(zs[0],masses[0],label='CC')
     ax1.plot(zs[1],masses[1],label='low')
     ax1.plot(zs[2],masses[2],label='high')
+    ax1.hlines(278820,min(zs[0]), max(zs[0]), color='red', label="sim_mass")
+    ax1.vlines(12.17, min(masses[2]), max(masses[2]), color='red', label="sim_redshift")
     ax1.set_xlim(13,6)
     plt.legend()
+    ax1.set_xlabel("Redshift")
+    ax1.set_ylabel("Mass Formed")
 
+    plt.show()
+
+    for i in range(3):
+         mass_check = masses[i]-278820
+         zero_crossings = np.where(np.diff(np.sign(mass_check)))[0]
+         print(f"Indices before sign change for masses[{i}]:", zero_crossings)
+         print(f"Corresponding mass and redshift are {masses[i][zero_crossings]} and {zs[i][zero_crossings]}")
+         print(f"{Htime(zs[i][zero_crossings])}")
+
+    # Plotting as a function of time in Myr
+    # --- Cumulative mass formed vs. time (Myr) ---
+    labels = ['CC', 'low', 'high']
+    fig, ax1 = plt.subplots(1, 1, figsize=(6, 4), dpi=150)
+
+    for z_arr, m_arr, lab in zip(zs, masses, labels):
+        t_arr = Htime(z_arr)              # redshift -> Myr
+        order = np.argsort(t_arr)         # make sure time is monotonically increasing
+        ax1.plot(t_arr[order], m_arr[order], label=lab)
+
+    # Simulation reference values
+    t_sim = Htime(12.17)                  # your sim redshift in Myr
+    ax1.axhline(278820, color='red', ls='--', label='sim_mass')
+    ax1.axvline(t_sim, color='red', ls=':', label=f'sim_time ({t_sim:.0f} Myr)')
+
+    ax1.set_xlim(Htime(13), Htime(8))     # same range as your z = 13 -> 6 plot
+    ax1.set_xlabel("Time [Myr]")
+    ax1.set_ylabel("Cumulative Mass Formed [M$_\\odot$]")
+    ax1.set_yscale("log")
+    ax1.legend()
+
+    # Optional: redshift on the top axis
+    secax = ax1.secondary_xaxis('top', functions=(Hredshift, Htime))
+    secax.set_xlabel("Redshift")
+
+    plt.tight_layout()
     plt.show()

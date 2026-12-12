@@ -1,0 +1,26 @@
+ssh lmoreau@login-1.zaratan.umd.edu 'cd /home/lmoreau/scratch.user/ricotti && find . -name “logSFC*” -print0 | tar --null -T - -czf -' | tar -xzf - -C /Users/lamoreau/pyS99/pyS99/data/
+
+globus transfer ZARATAN_UUID:/ MAC_UUID:/ --batch logSFC_batch.txt --label "logSFC files" --sync-level checksum
+
+globus ls 132aeb63-dfab-11f1-a204-0effc68fde15:/~/
+
+globus transfer ecedaf45-40ea-4863-982a-f56abd84f858 132aeb63-dfab-11f1-a204-0effc68fde15 --batch logSFC_batch.txt --label "logSFC files" --sync-level checksum
+
+make sure I am accessing the correct directory
+globus ls ecedaf45-40ea-4863-982a-f56abd84f858:/home/lmoreau/scratch.user/ricotti/ 
+globus ls 132aeb63-dfab-11f1-a204-0effc68fde15:/~/
+
+cd /home/lmoreau/scratch.user/ricotti
+find . -name "PATTERN*" 2>/dev/null | sed 's|^\./||' | awk '{print "/home/lmoreau/scratch.user/ricotti/"$0" /Users/lamoreau/pyS99/pyS99/data/"$0}' > /home/lmoreau/my_batch.txt
+
+globus transfer ecedaf45-40ea-4863-982a-f56abd84f858 132aeb63-dfab-11f1-a204-0effc68fde15 --batch my_batch.txt --label "my label" --sync-level checksum
+
+For large snapshots
+globus transfer SRC_UUID:/path/to/snapshots/ DST_UUID:/~/dest/ --recursive --label "snapshots" --sync-level checksum
+
+Pitfalls we hit
+	•	Curly quotes: use straight " quotes. Pasting from some apps converts them.
+	•	Backslash line continuations: \ must be the final character on its line, or just use a single line.
+	•	globus session update takes an identity, not a collection UUID. For collection consent, use the web app or globus login --gcs <uuid>.
+	•	Hangs usually mean a missing consent or an offline Mac endpoint, so check those first.
+	•	Permission denied on some subdirectories of ricotti is normal, since you can only transfer what you have read access to.
